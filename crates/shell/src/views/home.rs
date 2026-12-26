@@ -44,6 +44,9 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     if h.media && st.track.is_some() {
         y += 116.0 + 10.0;
     }
+    if st.cfg.prayer.enabled {
+        y += 84.0 + 10.0;
+    }
     if h.timer {
         y += 52.0 + 10.0;
     }
@@ -76,7 +79,17 @@ pub fn draw(ui: &mut Ui) {
     ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
     head.cut_right(10.0);
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    let date_line = if st.cfg.prayer.hijri_enabled {
+        format!("{}  ·  {}", capital(&long_date(st.today())), st.hijri_today().format(true))
+    } else {
+        capital(&long_date(st.today()))
+    };
+    ui.text(&date_line, rect(head.x, head.y + 28.0, head.w, 18.0), 12.0, 400, c.dim);
+
+    if st.cfg.prayer.enabled {
+        prayer_card(ui, a.cut_top(84.0));
+        a.cut_top(10.0);
+    }
 
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
@@ -125,6 +138,32 @@ pub fn draw(ui: &mut Ui) {
     }
     if h.calendar {
         calendar(ui, a);
+    }
+}
+
+fn prayer_card(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let times = st.prayer_times();
+    let next = st.next_prayer();
+    ui.p.fill(r, 14.0, c.card);
+    let mut a = r.inset(10.0, 8.0);
+    let mut head = a.cut_top(20.0);
+    let rem = smooth_core::prayer::format_remaining(next.remaining_secs, true);
+    ui.text("مواقيت الصلاة", head.cut_left(140.0), 11.5, 600, c.dim);
+    ui.right(&format!("القادمة: {} بعد {rem}", next.prayer.name_ar()), head, 11.5, 600, c.accent);
+    // Progress bar showing time elapsed toward the next prayer.
+    let bar = a.cut_top(4.0);
+    ui.p.fill(bar, 2.0, c.track);
+    ui.p.fill(rect(bar.x, bar.y, (bar.w * next.progress).max(6.0).min(bar.w), bar.h), 2.0, c.accent);
+    a.cut_top(6.0);
+    let cols = a.columns(6, 4.0);
+    for ((p, m), col) in times.all().into_iter().zip(cols) {
+        let is_next = p == next.prayer;
+        if is_next {
+            ui.p.fill(col, 8.0, c.accent.alpha(0.22));
+        }
+        ui.center(p.name_ar(), rect(col.x, col.y + 2.0, col.w, 15.0), 10.5, 600, if is_next { c.accent } else { c.dim });
+        ui.center(&st.clock(m), rect(col.x, col.y + 17.0, col.w, 15.0), 10.5, if is_next { 600 } else { 400 }, c.text);
     }
 }
 

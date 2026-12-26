@@ -263,6 +263,7 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        os::rates::start(link.post(Msg::Rates));
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -493,7 +494,8 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        let stats = widget.is_some_and(|i| measured(&i))
+            || (bar && (self.st.cfg.bar.order.iter().any(measured) || self.st.cfg.bar.show_stats_in_pill || self.st.cfg.bar.show_net_speed));
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -516,7 +518,9 @@ impl App {
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if (home && playing)
+            || (bar && (self.st.cfg.dhikr.enabled || self.st.cfg.prayer.enabled || self.st.cfg.bar.show_input_lang || self.st.cfg.bar.show_stats_in_pill || self.st.cfg.bar.show_net_speed))
+        {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -553,10 +557,24 @@ impl App {
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
+                self.st.now = util::local_now();
+                let lang = util::input_lang_short();
+                if lang != self.st.input_lang {
+                    self.st.input_lang = lang;
+                    self.dirty |= topic::CLOCK;
+                }
+                let cur_slide = self.st.idle_slide();
+                if cur_slide != self.st.last_slide {
+                    self.st.last_slide = cur_slide;
+                    self.st.slide_at = Instant::now();
+                }
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | topic::PILL | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                if self.st.slide_at.elapsed() < Duration::from_millis(340) {
+                    self.after(Tick::Second, 20);
+                }
             }
             Tick::Stats => {
                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -564,7 +582,7 @@ impl App {
                     _ => None,
                 };
                 let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
-                let disk_bar = bar && self.st.cfg.bar.order.contains(&Island::Disk);
+                let disk_bar = bar && (self.st.cfg.bar.order.contains(&Island::Disk) || (self.st.cfg.bar.show_stats_in_pill && self.st.cfg.bar.show_disk_in_pill));
                 let ask = StatsAsk {
                     disks: widget == Some(Island::Disk) || disk_bar,
                     disk_activity: widget == Some(Island::Disk) || disk_bar && self.st.cfg.bar.disk == DiskShows::Activity,
@@ -918,6 +936,10 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::Rates(r) => {
+                st.rates = Some(r);
+                self.dirty |= topic::PILL;
+            }
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;

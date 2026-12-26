@@ -232,6 +232,8 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    CycleLang,
+    ToggleHijri,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -338,6 +340,8 @@ pub enum Pill {
     Toast,
     Shot,
     Code,
+    Dhikr(String, f32),
+    Prayer,
     Timer,
     Media,
     /// When it starts, and its title.
@@ -399,6 +403,7 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
+    pub rates: Option<os::rates::Rates>,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
@@ -434,6 +439,10 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub input_lang: String,
+    pub show_hijri: bool,
+    pub last_slide: Option<u8>,
+    pub slide_at: Instant,
 }
 
 impl State {
@@ -484,6 +493,7 @@ impl State {
             volume_until: None,
             tray: vec![],
             weather: None,
+            rates: None,
             towns: vec![],
             events: vec![],
             own: vec![],
@@ -514,7 +524,69 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            input_lang: os::util::input_lang_short(),
+            show_hijri: false,
+            last_slide: None,
+            slide_at: Instant::now(),
         }
+    }
+    /// Smooth 0.0 -> 1.0 ease-out vertical glide progress for the rotating pill slide.
+    pub fn slide_ease(&self) -> f32 {
+        let t = (self.slide_at.elapsed().as_secs_f32() / 0.32).clamp(0.0, 1.0);
+        1.0 - (1.0 - t).powi(3)
+    }
+    pub fn tz_offset(&self) -> f64 {
+        if self.cfg.prayer.auto_tz {
+            os::util::tz_offset_hours()
+        } else {
+            self.cfg.prayer.tz_offset
+        }
+    }
+    pub fn prayer_times(&self) -> smooth_core::prayer::DayTimes {
+        let p = &self.cfg.prayer;
+        let (lat, lon) = if let Some(t) = &self.cfg.weather.town {
+            (t.lat as f64, t.lon as f64)
+        } else {
+            (p.lat, p.lon)
+        };
+        smooth_core::prayer::compute(self.today(), lat, lon, self.tz_offset(), p.method, p.hanafi_asr, p.offsets)
+    }
+    pub fn next_prayer(&self) -> smooth_core::prayer::NextPrayer {
+        let p = &self.cfg.prayer;
+        let (lat, lon) = if let Some(t) = &self.cfg.weather.town {
+            (t.lat as f64, t.lon as f64)
+        } else {
+            (p.lat, p.lon)
+        };
+        smooth_core::prayer::next(self.now, lat, lon, self.tz_offset(), p.method, p.hanafi_asr, p.offsets)
+    }
+    pub fn hijri_today(&self) -> smooth_core::hijri::HijriDate {
+        smooth_core::hijri::HijriDate::from_gregorian(self.today(), self.cfg.prayer.hijri_offset_days)
+    }
+    /// Which rotating slide `Pill::Idle` displays right now: `0` = stats, `1` = next prayer, `2` = network speed, `3` = gold & currencies, `4` = weather.
+    pub fn idle_slide(&self) -> Option<u8> {
+        let mut slides = Vec::with_capacity(5);
+        if self.cfg.bar.show_stats_in_pill {
+            slides.push(0u8);
+        }
+        if self.cfg.prayer.enabled {
+            slides.push(1u8);
+        }
+        if self.cfg.bar.show_net_speed {
+            slides.push(2u8);
+        }
+        if self.cfg.rates.enabled && self.rates.as_ref().is_some_and(|r| r.has_any()) {
+            slides.push(3u8);
+        }
+        if self.cfg.bar.show_weather_in_pill && self.weather.is_some() {
+            slides.push(4u8);
+        }
+        if slides.is_empty() {
+            return None;
+        }
+        let secs = self.cfg.bar.slide_seconds.max(2) as i64;
+        let idx = (self.now.div_euclid(secs) as usize) % slides.len();
+        Some(slides[idx])
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
@@ -604,10 +676,16 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
+        } else if self.track.as_ref().is_some_and(|t| t.playing) {
+            // Keep the media bar locked on the pill while audio/media is playing.
+            Pill::Media
+        } else if self.cfg.dhikr.enabled && smooth_core::dhikr::active(self.now, self.cfg.dhikr.interval_minutes, self.cfg.dhikr.duration_seconds, &self.cfg.dhikr.custom).is_some() {
+            let (text, prog) = smooth_core::dhikr::active(self.now, self.cfg.dhikr.interval_minutes, self.cfg.dhikr.duration_seconds, &self.cfg.dhikr.custom).unwrap();
+            Pill::Dhikr(text.to_string(), prog)
+        } else if self.cfg.prayer.enabled && self.cfg.prayer.show_ticker && smooth_core::prayer::should_show_ticker(self.now, self.cfg.prayer.ticker_interval_minutes, self.cfg.prayer.ticker_duration_seconds) {
+            Pill::Prayer
         } else if self.timer.is_some() {
             Pill::Timer
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
-            Pill::Media
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if !self.busy_agents().is_empty() {

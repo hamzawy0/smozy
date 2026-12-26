@@ -63,6 +63,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
         Pill::Toast => 62.0,
+        Pill::Dhikr(..) => 68.0,
+        Pill::Prayer => 48.0,
         _ => PILL_H,
     }
 }
@@ -128,6 +130,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
+            Pill::Dhikr(text, _) => (text, Act::Toggle(What::Home)),
+            Pill::Prayer => {
+                let np = st.next_prayer();
+                (format!("{} {}", np.prayer.name_ar(), st.clock(np.at_minutes)), Act::Toggle(What::Home))
+            }
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
@@ -283,11 +290,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
-            if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
-                    f.gap(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+            if st.cfg.bar.show_weather {
+                if let Some(w) = &st.weather {
+                    chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+                        f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                        f.gap(5.0);
+                        f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                    });
+                }
+            }
+            if st.cfg.bar.show_bluetooth {
+                let bt_on = st.net.bluetooth.unwrap_or(false);
+                chunk(f, "Bluetooth", if bt_on { tr("On").into() } else { tr("Off").into() }, Act::Toggle(What::Quick(Quick::Bluetooth)), &mut |f| {
+                    f.icon(g::BLUETOOTH, 14.5, if bt_on { c.accent } else { c.dim });
+                });
+            }
+            if st.cfg.bar.show_input_lang {
+                let lang = st.input_lang.clone();
+                chunk(f, "Language", lang.clone(), Act::CycleLang, &mut |f| {
+                    f.sized(&lang, "en", 12.5, 600, c.text);
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
@@ -300,22 +321,58 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.icon(g::CAMERA, 13.0, c.good);
                     f.gap(7.0);
                 }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
-                if let Some(b) = &st.battery {
+                if st.cfg.bar.show_wifi {
+                    f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                     f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                }
+                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                if st.cfg.bar.show_battery {
+                    if let Some(b) = &st.battery {
+                        f.gap(8.0);
+                        f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                        f.gap(3.0);
+                        f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                    }
                 }
             });
-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
-            });
+            // Directly interactive volume slider bar on the island!
+            if st.cfg.bar.show_volume_bar {
+                let v = if st.sound.muted { 0.0 } else { st.sound.volume };
+                f.gap(4.0);
+                f.add(60.0, |ui, r| {
+                    let b = rect(r.x + 2.0, r.cy() - 3.0, r.w - 4.0, 6.0);
+                    ui.p.fill(b, 3.0, c.track);
+                    if v > 0.0 {
+                        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), b.h), 3.0, c.accent);
+                    }
+                    ui.p.circle(b.x + (b.w * v).clamp(4.0, b.w - 4.0), b.cy(), 5.5, c.accent.mix(c.text, 0.35));
+                    let s = ui.spot(rect(r.x, r.y + 4.0, r.w, r.h - 8.0), tr("Volume"), 0.0, Act::Slide(Slide::Volume));
+                    s.role = Role::Slider;
+                    s.glow = None;
+                    s.value = v;
+                });
+                f.gap(4.0);
+                f.sized(&percent(v), "100%", 11.5, 600, c.dim);
+                f.gap(6.0);
+            }
+            if st.cfg.bar.show_clock {
+                let hijri = st.hijri_today();
+                let show_h = st.cfg.prayer.hijri_enabled && (st.show_hijri || st.cfg.bar.show_hijri_on_bar);
+                let now = if show_h {
+                    format!("{} · {} · {}", smooth_core::i18n::long_date(day), hijri.format(true), st.clock(minutes(st.now)))
+                } else {
+                    smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now))
+                };
+                chunk(f, tr("Home"), now, Act::ToggleHijri, &mut |f| {
+                    if show_h {
+                        f.text(&hijri.short(true), 12.5, 400, c.accent);
+                        f.gap(6.0);
+                    }
+                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                    f.gap(7.0);
+                    f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                });
+            }
             f.gap(6.0);
             return;
         }
@@ -552,15 +609,161 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+fn stat_pill(f: &mut Flow, glyph: char, pct: f32, temp: Option<f32>, accent: Color) {
+    let c = f.c;
+    let label = match temp {
+        Some(t) => format!("{} {}°", percent(pct), t.round() as i32),
+        None => percent(pct),
+    };
+    let like = if temp.is_some() { "88% 88°" } else { "88%" };
+    let tw = f.sh.measure(&label, 12.0, 600, None).0.max(f.sh.measure(like, 12.0, 600, None).0).ceil();
+    let w = tw + 34.0;
+    f.add(w, |ui, r| {
+        let p = r.inset(0.0, 9.0);
+        let rad = p.h / 2.0;
+        ui.p.fill(p, rad, c.card);
+        ui.p.pill_ring(p, 2.0, pct, accent, c.track);
+        let mut q = p.inset(10.0, 0.0);
+        ui.p.icon(glyph, q.cut_left(13.5), 12.5, c.dim);
+        q.cut_left(4.0);
+        ui.text(&label, q, 12.0, 600, if pct > 0.85 { c.bad } else if pct > 0.65 { accent } else { c.text });
+    });
+}
+
+const IDLE_PILL_W: f32 = 286.0;
+
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
-        Pill::Idle => {
+        Pill::Idle => match st.idle_slide() {
+            Some(slide) => {
+                let sh = f.sh;
+                let dy = (1.0 - st.slide_ease()) * -14.0;
+                // Fixed width so the pill never resizes or jumps when rotating between slides.
+                f.add(IDLE_PILL_W, |ui, r| {
+                    let r = rect(r.x, r.y + dy, r.w, r.h);
+                    let s = &st.stats;
+                    match slide {
+                        0 => {
+                            let mem = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
+                            let ct = if st.cfg.bar.show_temps { s.cpu_temp } else { None };
+                            let rt = if st.cfg.bar.show_temps { s.ram_temp } else { None };
+                            let disk_used = if st.cfg.bar.show_disk_in_pill {
+                                s.disks.first().map(|d| if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 })
+                            } else {
+                                None
+                            };
+                            // First measure total width so CPU/RAM/Disk pills sit DEAD CENTER inside the fixed pill!
+                            let mut meas = Flow { ui: None, sh, c, x: 0.0, h: r.h };
+                            stat_pill(&mut meas, g::CPU, s.cpu, ct, load_color(&c, s.cpu));
+                            meas.gap(8.0);
+                            stat_pill(&mut meas, g::MEMORY, mem, rt, load_color(&c, mem));
+                            if let Some(u) = disk_used {
+                                meas.gap(8.0);
+                                stat_pill(&mut meas, g::DISK, u, None, load_color(&c, u));
+                            }
+                            let start_x = r.x + ((r.w - meas.x) * 0.5).max(8.0);
+                            let mut inner = Flow { ui: Some(ui), sh, c, x: start_x, h: r.h };
+                            stat_pill(&mut inner, g::CPU, s.cpu, ct, load_color(&c, s.cpu));
+                            inner.gap(8.0);
+                            stat_pill(&mut inner, g::MEMORY, mem, rt, load_color(&c, mem));
+                            if let Some(u) = disk_used {
+                                inner.gap(8.0);
+                                stat_pill(&mut inner, g::DISK, u, None, load_color(&c, u));
+                            }
+                        }
+                        1 => {
+                            let np = st.next_prayer();
+                            let rem = smooth_core::prayer::format_remaining(np.remaining_secs, true);
+                            let txt = format!("🕌  {}  ·  {}  ·  بعد {rem}", np.prayer.name_ar(), st.clock(np.at_minutes));
+                            ui.center(&txt, rect(r.x + 10.0, r.y + 5.0, r.w - 20.0, 26.0), 12.5, 600, c.text);
+                            // Remaining time progress bar!
+                            let bar = rect(r.x + 26.0, r.y + 34.0, r.w - 52.0, 4.0);
+                            ui.p.fill(bar, 2.0, c.track);
+                            let fw = (bar.w * np.progress).max(6.0).min(bar.w);
+                            ui.p.fill(rect(bar.x, bar.y, fw, bar.h), 2.0, c.accent);
+                        }
+                        2 => {
+                            let txt = format!("↓ {}    ·    ↑ {}", speed(s.down), speed(s.up));
+                            ui.center(&txt, r.inset(10.0, 0.0), 12.5, 600, c.text);
+                        }
+                        3 => {
+                            let base = st.cfg.rates.base_currency;
+                            let sym = base.symbol();
+                            let mut parts: Vec<String> = Vec::with_capacity(4);
+                            if let Some(rt) = &st.rates {
+                                if st.cfg.rates.show_gold {
+                                    let karat = st.cfg.rates.gold_karat;
+                                    if let Some(gp) = rt.gold_price(base, karat) {
+                                        parts.push(format!("ذهب{}: {:.0}", karat.label(), gp));
+                                    }
+                                }
+                                if st.cfg.rates.show_usd && base != smooth_core::config::BaseCurrency::Usd {
+                                    if let Some(u) = rt.convert("USD", base) {
+                                        parts.push(format!("$: {u:.2}"));
+                                    }
+                                }
+                                if st.cfg.rates.show_eur && base != smooth_core::config::BaseCurrency::Eur {
+                                    if let Some(e) = rt.convert("EUR", base) {
+                                        parts.push(format!("€: {e:.2}"));
+                                    }
+                                }
+                                if st.cfg.rates.show_sar && base != smooth_core::config::BaseCurrency::Sar {
+                                    if let Some(sa) = rt.convert("SAR", base) {
+                                        parts.push(format!("ر.س: {sa:.2}"));
+                                    }
+                                }
+                            }
+                            let txt = if parts.is_empty() { format!("أسعار اليوم ({sym})…") } else { parts.join("  ·  ") };
+                            ui.center(&txt, r.inset(8.0, 0.0), 11.5, 600, c.text);
+                        }
+                        _ => {
+                            if let Some(w) = &st.weather {
+                                let town = st.cfg.weather.town.as_ref().map(|t| t.name.as_str()).unwrap_or("");
+                                let txt = if town.is_empty() {
+                                    format!("{}  {}", sky_glyph(w.sky, w.day), degrees(st, w.temp))
+                                } else {
+                                    format!("{}  {}  ·  {town}", sky_glyph(w.sky, w.day), degrees(st, w.temp))
+                                };
+                                ui.center(&txt, r.inset(10.0, 0.0), 13.0, 600, c.text);
+                            } else {
+                                ui.center(&greeting(st), r.inset(10.0, 0.0), 13.0, 600, c.text);
+                            }
+                        }
+                    }
+                });
+            }
+            None => {
+                f.gap(18.0);
+                f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
+                f.gap(9.0);
+                f.text(&greeting(st), 13.5, 600, c.text);
+                f.gap(20.0);
+            }
+        },
+        Pill::Dhikr(text, prog) => {
             f.gap(18.0);
-            f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
-            f.gap(9.0);
-            f.text(&greeting(st), 13.5, 600, c.text);
-            f.gap(20.0);
+            let w = f.sh.measure(&text, 15.0, 600, None).0.clamp(180.0, 420.0).ceil() + 8.0;
+            f.add(w, |ui, r| {
+                ui.center(&text, rect(r.x, r.y + 8.0, r.w, 34.0), 15.0, 600, c.text);
+                let sub = "ذكر اليوم";
+                ui.center(sub, rect(r.x, r.y + 38.0, r.w, 16.0), 11.0, 400, c.accent);
+                let bar = rect(r.x + 24.0, r.bottom() - 7.0, r.w - 48.0, 3.0);
+                ui.p.fill(bar, 1.5, c.track);
+                let rem = (1.0 - prog.clamp(0.0, 1.0)).max(0.0);
+                ui.p.fill(rect(bar.x, bar.y, bar.w * rem, 3.0), 1.5, c.accent);
+            });
+            f.gap(18.0);
+        }
+        Pill::Prayer => {
+            let np = st.next_prayer();
+            let rem = smooth_core::prayer::format_remaining(np.remaining_secs, true);
+            let txt = format!("{}  ·  {}  ·  بعد {rem}", np.prayer.name_ar(), st.clock(np.at_minutes));
+            f.gap(16.0);
+            f.text("🕌", 15.0, 400, c.accent);
+            f.gap(8.0);
+            f.text(&txt, 13.5, 600, c.text);
+            f.gap(16.0);
         }
         Pill::Agents => {
             let list = st.busy_agents();
@@ -614,9 +817,20 @@ fn pill(f: &mut Flow, st: &State) {
                     ui.text(&t.artist, a, 11.5, 400, c.dim);
                 }
             });
-            f.gap(14.0);
+            f.gap(10.0);
+            // Direct inline media controls right on the pill!
+            f.add(24.0, |ui, r| {
+                ui.icon_button(r.center(24.0, 24.0), g::PREV, tr("Previous"), Act::Media(smooth_platform::media::Cmd::Prev));
+            });
+            f.add(26.0, |ui, r| {
+                ui.icon_button(r.center(26.0, 26.0), if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, Act::Media(smooth_platform::media::Cmd::Toggle));
+            });
+            f.add(24.0, |ui, r| {
+                ui.icon_button(r.center(24.0, 24.0), g::NEXT, tr("Next"), Act::Media(smooth_platform::media::Cmd::Next));
+            });
+            f.gap(8.0);
             f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(16.0);
+            f.gap(14.0);
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };

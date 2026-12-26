@@ -64,6 +64,48 @@ pub fn local_now() -> i64 {
     to_local(now())
 }
 
+/// Local timezone offset in hours relative to UTC (e.g. `2.0` for Cairo winter).
+pub fn tz_offset_hours() -> f64 {
+    let utc = now();
+    (to_local(utc) - utc) as f64 / 3600.0
+}
+
+/// Short label of the active keyboard/input language: `"ع"` for Arabic, `"en"` for English, etc.
+pub fn input_lang_short() -> String {
+    use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME};
+    unsafe {
+        let fg = GetForegroundWindow();
+        let mut pid = 0u32;
+        let tid = GetWindowThreadProcessId(fg, Some(&mut pid));
+        // If our own shell window is focused, ask the default thread layout (0).
+        let hkl = if pid == std::process::id() { GetKeyboardLayout(0) } else { GetKeyboardLayout(tid) };
+        let lang_id = (hkl.0 as usize & 0xFFFF) as u32;
+        let mut buf = [0u16; 16];
+        let n = GetLocaleInfoW(lang_id, LOCALE_SISO639LANGNAME, Some(&mut buf));
+        if n > 0 {
+            let raw = text(&buf[..n as usize]).trim().to_ascii_lowercase();
+            return match raw.as_str() {
+                "ar" => "ع".into(),
+                "en" => "en".into(),
+                other if !other.is_empty() => other.into(),
+                _ => "en".into(),
+            };
+        }
+        "en".into()
+    }
+}
+
+/// Requests Windows to switch to the next keyboard input language on the foreground window.
+pub fn cycle_input_lang() {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if !fg.0.is_null() {
+            const INPUTLANGCHANGE_FORWARD: usize = 0x0002;
+            let _ = PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(INPUTLANGCHANGE_FORWARD), LPARAM(0));
+        }
+    }
+}
+
 pub fn reg_u32(root: HKEY, path: &str, name: &str) -> Option<u32> {
     let (mut v, mut n) = (0u32, 4u32);
     unsafe { RegGetValueW(root, &HSTRING::from(path), &HSTRING::from(name), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)) }.is_ok().then_some(v)

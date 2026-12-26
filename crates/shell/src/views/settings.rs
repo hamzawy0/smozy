@@ -169,6 +169,39 @@ impl List<'_, '_, '_> {
             self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), 12.5, self.ui.c.dim);
         }
     }
+    /// A compact wrapping grid of toggle chips (Image 3 style: الأدوات).
+    fn chips(&mut self, items: &[(&str, bool, Change)]) {
+        let (gap, h, pad_x) = (8.0, 34.0, 14.0);
+        let max_w = self.a.w;
+        let mut x = 0.0f32;
+        let mut y = 0.0f32;
+        let mut layout_pos = Vec::with_capacity(items.len());
+        for (label, on, _) in items {
+            let prefix = if *on { "✓  " } else { "" };
+            let text = format!("{prefix}{label}");
+            let w = (self.ui.p.measure(&text, 12.5, 600) + pad_x * 2.0).min(max_w);
+            if x > 0.0 && x + w > max_w {
+                x = 0.0;
+                y += h + gap;
+            }
+            layout_pos.push((x, y, w, text));
+            x += w + gap;
+        }
+        let total_h = if items.is_empty() { 0.0 } else { y + h + 8.0 };
+        let area = self.a.cut_top(total_h);
+        if self.dry {
+            return;
+        }
+        let c = self.ui.c;
+        for ((_, on, act), (dx, dy, w, text)) in items.iter().zip(layout_pos) {
+            let r = rect(area.x + dx, area.y + dy, w, h);
+            let bg = if *on { c.accent.alpha(0.22) } else { c.card };
+            let fg = if *on { c.accent } else { c.dim };
+            self.ui.p.fill(r, h / 2.0, bg);
+            self.ui.center(&text, r, 12.5, 600, fg);
+            self.ui.spot(r, &text, h / 2.0, Act::Set(act.clone())).role = Role::Toggle(*on);
+        }
+    }
 }
 
 macro_rules! picks {
@@ -215,6 +248,14 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Step aside for games"), tr("Hides the bar in full-screen games. Win and Alt+Tab follow your shortcut settings"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
+            l.section("ثيمات جاهزة");
+            let theme_chips: Vec<(&str, bool, Change)> = vec![
+                ("زمردي إسلامي", cfg.look.accent == "#10b981", Rc::new(|c| { c.look.theme = Theme::Dark; c.look.accent = "#10b981".into(); c.look.glass = Glass::Live; c.look.tint = 0.62; })),
+                ("ليلي هادئ", cfg.look.accent == "#7aa2f7", Rc::new(|c| { c.look.theme = Theme::Dark; c.look.accent = "#7aa2f7".into(); c.look.glass = Glass::Live; c.look.tint = 0.64; })),
+                ("زجاجي شفاف", cfg.look.tint <= 0.42, Rc::new(|c| { c.look.theme = Theme::Auto; c.look.glass = Glass::Live; c.look.tint = 0.38; })),
+                ("نهاري فاتح", cfg.look.theme == Theme::Light, Rc::new(|c| { c.look.theme = Theme::Light; c.look.accent = "#2563eb".into(); c.look.glass = Glass::Solid; c.look.tint = 0.78; })),
+            ];
+            l.chips(&theme_chips);
             l.section(tr("Glass"));
             l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
@@ -240,7 +281,32 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick("مكان الساعة وجزيرة الحالة", "اختر «حر» لتسحب أي جزيرة بحرية بالماوس", picks!(cfg.bar.clock_side, bar.clock_side; "يسار" => Side::Left, "يمين" => Side::Right, "حر / سحب" => Side::Free));
+            l.pick("مكان جزيرة البرامج", "اختر «حر» لتسحب أي جزيرة بحرية بالماوس", picks!(cfg.bar.apps_align, bar.apps_align; "يسار" => Align3::Left, "الوسط" => Align3::Center, "يمين" => Align3::Right, "حر / سحب" => Align3::Free));
+            l.pick("مدة عرض كل شريحة (ثانية)", "وقت بقاء الصلاة والمعالج والنت والعملات قبل التبديل", picks!(cfg.bar.slide_seconds, bar.slide_seconds; "3" => 3, "5" => 5, "8" => 8, "10" => 10, "15" => 15, "20" => 20, "30" => 30));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+            l.section("الأدوات");
+            l.note("انقر للإضافة أو الإزالة من الشريط وجزيرة الإشعارات");
+            let widget_chips: Vec<(&str, bool, Change)> = vec![
+                ("الساعة", cfg.bar.show_clock, Rc::new(|c| c.bar.show_clock ^= true)),
+                ("الطقس", cfg.bar.show_weather, Rc::new(|c| c.bar.show_weather ^= true)),
+                ("المعالج والذاكرة", cfg.bar.show_stats_in_pill, Rc::new(|c| c.bar.show_stats_in_pill ^= true)),
+                ("درجة الحرارة", cfg.bar.show_temps, Rc::new(|c| c.bar.show_temps ^= true)),
+                ("القرص في الجزيرة", cfg.bar.show_disk_in_pill, Rc::new(|c| c.bar.show_disk_in_pill ^= true)),
+                ("الصلاة القادمة", cfg.prayer.enabled, Rc::new(|c| c.prayer.enabled ^= true)),
+                ("التاريخ الهجري", cfg.prayer.hijri_enabled, Rc::new(|c| c.prayer.hijri_enabled ^= true)),
+                ("الهجري على الشريط", cfg.bar.show_hijri_on_bar, Rc::new(|c| c.bar.show_hijri_on_bar ^= true)),
+                ("الأذكار", cfg.dhikr.enabled, Rc::new(|c| c.dhikr.enabled ^= true)),
+                ("البلوتوث", cfg.bar.show_bluetooth, Rc::new(|c| c.bar.show_bluetooth ^= true)),
+                ("شريط الصوت", cfg.bar.show_volume_bar, Rc::new(|c| c.bar.show_volume_bar ^= true)),
+                ("لغة الكتابة", cfg.bar.show_input_lang, Rc::new(|c| c.bar.show_input_lang ^= true)),
+                ("الواي فاي", cfg.bar.show_wifi, Rc::new(|c| c.bar.show_wifi ^= true)),
+                ("البطارية", cfg.bar.show_battery, Rc::new(|c| c.bar.show_battery ^= true)),
+                ("سرعة الشبكة", cfg.bar.show_net_speed, Rc::new(|c| c.bar.show_net_speed ^= true)),
+                ("الذهب والعملات", cfg.rates.enabled, Rc::new(|c| c.rates.enabled ^= true)),
+                ("الطقس بالجزيرة", cfg.bar.show_weather_in_pill, Rc::new(|c| c.bar.show_weather_in_pill ^= true)),
+            ];
+            l.chips(&widget_chips);
             if cfg.bar.all_screens {
                 l.pick(
                     tr("Open apps"),
@@ -296,6 +362,42 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
+            l.section("مواقيت الصلاة والتاريخ الهجري");
+            let city_chips: Vec<(&str, bool, Change)> = smooth_core::prayer::CITY_PRESETS
+                .iter()
+                .map(|city| {
+                    let active = (cfg.prayer.lat - city.lat).abs() < 0.05 && (cfg.prayer.lon - city.lon).abs() < 0.05;
+                    let (lat, lon, method, currency) = (city.lat, city.lon, city.method, city.currency);
+                    let act: Change = Rc::new(move |c| {
+                        c.prayer.lat = lat;
+                        c.prayer.lon = lon;
+                        c.prayer.method = method;
+                        c.rates.base_currency = currency;
+                    });
+                    (city.name_ar, active, act)
+                })
+                .collect();
+            l.chips(&city_chips);
+            l.toggle("تفعيل مواقيت الصلاة", "عرض المواقيت داخل جزيرة الإشعارات", cfg.prayer.enabled, |c| c.prayer.enabled ^= true);
+            l.toggle("تنبيه الأذان", "إظهار تنبيه عند دخول وقت الصلاة", cfg.prayer.adhan_alert, |c| c.prayer.adhan_alert ^= true);
+            l.toggle("شريط الصلاة الدوري", "يظهر تلقائياً في الجزيرة كل فترة تحددها", cfg.prayer.show_ticker, |c| c.prayer.show_ticker ^= true);
+            l.pick("تكرار شريط الصلاة (دقيقة)", "", picks!(cfg.prayer.ticker_interval_minutes, prayer.ticker_interval_minutes; "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
+            l.pick("مدة عرض الصلاة (ثانية)", "", picks!(cfg.prayer.ticker_duration_seconds, prayer.ticker_duration_seconds; "5" => 5, "10" => 10, "12" => 12, "20" => 20, "30" => 30));
+            l.pick("طريقة الحساب", "", picks!(cfg.prayer.method, prayer.method; "مصر" => smooth_core::prayer::Method::Egypt, "أم القرى" => smooth_core::prayer::Method::UmmAlQura, "MWL" => smooth_core::prayer::Method::Mwl, "كراتشي" => smooth_core::prayer::Method::Karachi, "ISNA" => smooth_core::prayer::Method::Isna));
+            l.toggle("تفعيل التاريخ الهجري", "يظهر مع التاريخ الميلادي عند الضغط عليه", cfg.prayer.hijri_enabled, |c| c.prayer.hijri_enabled ^= true);
+            l.pick("تعديل اليوم الهجري", "", picks!(cfg.prayer.hijri_offset_days, prayer.hijri_offset_days; "-2" => -2, "-1" => -1, "0" => 0, "+1" => 1, "+2" => 2));
+            l.section("الأذكار الدورية");
+            l.toggle("تفعيل الأذكار", "تتمدد الجزيرة للأعلى وتعرض ذكراً بسيطاً", cfg.dhikr.enabled, |c| c.dhikr.enabled ^= true);
+            l.pick("كل كم دقيقة", "", picks!(cfg.dhikr.interval_minutes, dhikr.interval_minutes; "1" => 1, "5" => 5, "10" => 10, "15" => 15, "30" => 30, "60" => 60));
+            l.pick("مدة الظهور (ثانية)", "", picks!(cfg.dhikr.duration_seconds, dhikr.duration_seconds; "5" => 5, "8" => 8, "10" => 10, "15" => 15, "20" => 20, "30" => 30));
+            l.section("أسعار الذهب والعملات اليومية");
+            l.toggle("تفعيل أسعار اليوم", "تحديث يومي/كل نصف ساعة في الجزيرة المتحركة", cfg.rates.enabled, |c| c.rates.enabled ^= true);
+            l.pick("العملة المقابلة", "تحويل الذهب والعملات مقابل العملة المختارة", picks!(cfg.rates.base_currency, rates.base_currency; "ج.م" => BaseCurrency::Egp, "ر.س" => BaseCurrency::Sar, "د.إ" => BaseCurrency::Aed, "د.ك" => BaseCurrency::Kwd, "ر.ق" => BaseCurrency::Qar, "$" => BaseCurrency::Usd, "€" => BaseCurrency::Eur));
+            l.pick("عيار الذهب", "", picks!(cfg.rates.gold_karat, rates.gold_karat; "24" => GoldKarat::K24, "21" => GoldKarat::K21, "18" => GoldKarat::K18));
+            l.toggle("الذهب", "عرض سعر جرام الذهب بالعملة المختارة", cfg.rates.show_gold, |c| c.rates.show_gold ^= true);
+            l.toggle("الدولار الأمريكي (USD)", "", cfg.rates.show_usd, |c| c.rates.show_usd ^= true);
+            l.toggle("اليورو (EUR)", "", cfg.rates.show_eur, |c| c.rates.show_eur ^= true);
+            l.toggle("الريال السعودي (SAR)", "", cfg.rates.show_sar, |c| c.rates.show_sar ^= true);
         }
         Page::Search => {
             l.section(tr("Search"));

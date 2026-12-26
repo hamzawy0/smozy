@@ -3,7 +3,7 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Align3, Edge, Island, Side};
 use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
@@ -16,7 +16,33 @@ pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
+    let mut order = st.cfg.bar.order.clone();
+    // Respect clock & status side (Left / Right / Free).
+    if st.cfg.bar.clock_side != Side::Free {
+        if let Some(pos) = order.iter().position(|i| *i == Island::Status) {
+            let s = order.remove(pos);
+            match st.cfg.bar.clock_side {
+                Side::Left => order.insert(0, s),
+                Side::Right => order.push(s),
+                Side::Free => unreachable!(),
+            }
+        }
+    }
+    // Respect apps alignment (Left / Center / Right / Free).
+    if st.cfg.bar.apps_align != Align3::Free {
+        if let Some(pos) = order.iter().position(|i| *i == Island::Apps) {
+            let a = order.remove(pos);
+            match st.cfg.bar.apps_align {
+                Align3::Left => order.insert(0, a),
+                Align3::Right => order.push(a),
+                Align3::Center => {
+                    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(order.len() / 2);
+                    order.insert((mid + 1).min(order.len()), a);
+                }
+                Align3::Free => unreachable!(),
+            }
+        }
+    }
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.

@@ -314,6 +314,82 @@ impl<'a> Painter<'a> {
         self.arc(x, y, radius, width, 0.0, 1.0, track);
         self.arc(x, y, radius, width, 0.0, value.clamp(0.0, 1.0), col);
     }
+    /// A stadium/capsule progress border starting at top-center, sweeping clockwise around `a`.
+    pub fn pill_ring(&self, a: Rect, width: f32, value: f32, col: Color, track: Color) {
+        let r = (a.h / 2.0).min(a.w / 2.0).max(0.5);
+        self.stroke(a, r, width * 0.85, track);
+        let v = value.clamp(0.0, 1.0);
+        if v <= 0.001 {
+            return;
+        }
+        if v >= 0.999 {
+            self.stroke(a, r, width, col);
+            return;
+        }
+        let hs = ((a.w - 2.0 * r) * 0.5).max(0.0);
+        let arc_len = std::f32::consts::PI * r;
+        let perim = 4.0 * hs + 2.0 * arc_len;
+        let mut rem = perim * v;
+        let g = self.path(|s| unsafe {
+            let mut cur = v2(a.cx(), a.y);
+            s.BeginFigure(cur, D2D1_FIGURE_BEGIN_HOLLOW);
+            // 1. Top-right straight
+            if rem > 0.0 && hs > 0.0 {
+                let d = rem.min(hs);
+                cur = v2(a.cx() + d, a.y);
+                s.AddLine(cur);
+                rem -= d;
+            }
+            // 2. Right semicircle (center right, -PI/2 -> +PI/2)
+            if rem > 0.0 {
+                let d = rem.min(arc_len);
+                let frac = d / arc_len;
+                let ang = -std::f32::consts::FRAC_PI_2 + frac * std::f32::consts::PI;
+                let cx = a.right() - r;
+                let end = v2(cx + r * ang.cos(), a.cy() + r * ang.sin());
+                s.AddArc(&D2D1_ARC_SEGMENT {
+                    point: end,
+                    size: D2D_SIZE_F { width: r, height: r },
+                    rotationAngle: 0.0,
+                    sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                    arcSize: D2D1_ARC_SIZE_SMALL,
+                });
+                rem -= d;
+            }
+            // 3. Bottom straight (right -> left)
+            if rem > 0.0 && hs > 0.0 {
+                let full = 2.0 * hs;
+                let d = rem.min(full);
+                s.AddLine(v2(a.right() - r - d, a.bottom()));
+                rem -= d;
+            }
+            // 4. Left semicircle (center left, +PI/2 -> +3*PI/2)
+            if rem > 0.0 {
+                let d = rem.min(arc_len);
+                let frac = d / arc_len;
+                let ang = std::f32::consts::FRAC_PI_2 + frac * std::f32::consts::PI;
+                let cx = a.x + r;
+                let end = v2(cx + r * ang.cos(), a.cy() + r * ang.sin());
+                s.AddArc(&D2D1_ARC_SEGMENT {
+                    point: end,
+                    size: D2D_SIZE_F { width: r, height: r },
+                    rotationAngle: 0.0,
+                    sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                    arcSize: D2D1_ARC_SIZE_SMALL,
+                });
+                rem -= d;
+            }
+            // 5. Top-left straight (left -> top-center)
+            if rem > 0.0 && hs > 0.0 {
+                let d = rem.min(hs);
+                s.AddLine(v2(a.x + r + d, a.y));
+            }
+            s.EndFigure(D2D1_FIGURE_END_OPEN);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
+        }
+    }
     /// A smooth line through `values` (0..=1, left to right), optionally with a soft fill below.
     pub fn chart(&self, a: Rect, values: &[f32], width: f32, col: Color, fill: bool) {
         if values.len() < 2 {

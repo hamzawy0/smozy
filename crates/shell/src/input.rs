@@ -606,9 +606,10 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].desktop_point(sx, sy);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-        if bar {
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        // Only adjust volume when the pointer is directly over the volume slider bar itself.
+        let on_volume = place.and_then(|p| self.screens[n].surface(slot).and_then(|s| s.page.spot(p))).is_some_and(|sp| matches!(sp.act, Act::Slide(Slide::Volume)));
+        if on_volume {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;

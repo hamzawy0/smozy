@@ -17,6 +17,62 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// Which side of the bar the clock & status island sits on.
+    Side { Left, Right, Free }
+);
+choice!(
+    /// Horizontal placement of the apps island.
+    Align3 { Center, Left, Right, Free }
+);
+choice!(
+    /// Local currency that gold and foreign exchange rates are converted into.
+    BaseCurrency { Egp, Sar, Aed, Kwd, Qar, Usd, Eur }
+);
+choice!(
+    /// Gold purity karat displayed in the pill.
+    GoldKarat { K21, K24, K18 }
+);
+impl GoldKarat {
+    pub fn factor(self) -> f64 {
+        match self {
+            GoldKarat::K24 => 1.0,
+            GoldKarat::K21 => 21.0 / 24.0,
+            GoldKarat::K18 => 18.0 / 24.0,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            GoldKarat::K24 => "24",
+            GoldKarat::K21 => "21",
+            GoldKarat::K18 => "18",
+        }
+    }
+}
+impl BaseCurrency {
+    pub fn code(self) -> &'static str {
+        match self {
+            BaseCurrency::Egp => "EGP",
+            BaseCurrency::Sar => "SAR",
+            BaseCurrency::Aed => "AED",
+            BaseCurrency::Kwd => "KWD",
+            BaseCurrency::Qar => "QAR",
+            BaseCurrency::Usd => "USD",
+            BaseCurrency::Eur => "EUR",
+        }
+    }
+    pub fn symbol(self) -> &'static str {
+        match self {
+            BaseCurrency::Egp => "ج.م",
+            BaseCurrency::Sar => "ر.س",
+            BaseCurrency::Aed => "د.إ",
+            BaseCurrency::Kwd => "د.ك",
+            BaseCurrency::Qar => "ر.ق",
+            BaseCurrency::Usd => "$",
+            BaseCurrency::Eur => "€",
+        }
+    }
+}
+choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
     AppsOn { Everywhere, MainAndOwn, Own }
@@ -142,6 +198,9 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub prayer: PrayerCfg,
+    pub dhikr: DhikrCfg,
+    pub rates: RatesCfg,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -206,6 +265,25 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// Where the clock & status island sits: left or right.
+    pub clock_side: Side,
+    /// Where the apps island sits: center, left, or right.
+    pub apps_align: Align3,
+    pub show_clock: bool,
+    pub show_weather: bool,
+    pub show_bluetooth: bool,
+    pub show_volume_bar: bool,
+    pub show_input_lang: bool,
+    pub show_hijri_on_bar: bool,
+    pub show_stats_in_pill: bool,
+    pub show_temps: bool,
+    pub show_disk_in_pill: bool,
+    pub show_wifi: bool,
+    pub show_battery: bool,
+    pub show_net_speed: bool,
+    pub show_weather_in_pill: bool,
+    /// Seconds each rotating slide stays visible on the pill.
+    pub slide_seconds: u32,
 }
 
 impl Bar {
@@ -302,6 +380,47 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrayerCfg {
+    pub enabled: bool,
+    pub show_ticker: bool,
+    pub ticker_interval_minutes: u32,
+    pub ticker_duration_seconds: u32,
+    pub lat: f64,
+    pub lon: f64,
+    pub tz_offset: f64,
+    pub auto_tz: bool,
+    pub method: crate::prayer::Method,
+    pub hanafi_asr: bool,
+    pub offsets: [i32; 6],
+    pub hijri_enabled: bool,
+    pub hijri_offset_days: i32,
+    /// Show an alert + chime when a prayer time arrives.
+    pub adhan_alert: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DhikrCfg {
+    pub enabled: bool,
+    pub interval_minutes: u32,
+    pub duration_seconds: u32,
+    pub custom: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RatesCfg {
+    pub enabled: bool,
+    pub base_currency: BaseCurrency,
+    pub gold_karat: GoldKarat,
+    pub show_gold: bool,
+    pub show_usd: bool,
+    pub show_eur: bool,
+    pub show_sar: bool,
+}
+
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -356,6 +475,22 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            clock_side: Side::Left,
+            apps_align: Align3::Center,
+            show_clock: true,
+            show_weather: true,
+            show_bluetooth: true,
+            show_volume_bar: true,
+            show_input_lang: true,
+            show_hijri_on_bar: false,
+            show_stats_in_pill: true,
+            show_temps: true,
+            show_disk_in_pill: true,
+            show_wifi: true,
+            show_battery: true,
+            show_net_speed: true,
+            show_weather_in_pill: false,
+            slide_seconds: 5,
         }
     }
 }
@@ -393,6 +528,49 @@ impl Default for Feeds {
 impl Default for Ai {
     fn default() -> Self {
         Self { t3: true, claude: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+    }
+}
+impl Default for PrayerCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            show_ticker: true,
+            ticker_interval_minutes: 15,
+            ticker_duration_seconds: 12,
+            lat: 30.0444,
+            lon: 31.2357,
+            tz_offset: 2.0,
+            auto_tz: true,
+            method: crate::prayer::Method::Egypt,
+            hanafi_asr: false,
+            offsets: [0; 6],
+            hijri_enabled: true,
+            hijri_offset_days: 0,
+            adhan_alert: true,
+        }
+    }
+}
+impl Default for DhikrCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval_minutes: 10,
+            duration_seconds: 10,
+            custom: vec![],
+        }
+    }
+}
+impl Default for RatesCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            base_currency: BaseCurrency::Egp,
+            gold_karat: GoldKarat::K21,
+            show_gold: true,
+            show_usd: true,
+            show_eur: true,
+            show_sar: true,
+        }
     }
 }
 impl Ai {
@@ -435,6 +613,9 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            prayer: section(&t, "prayer"),
+            dhikr: section(&t, "dhikr"),
+            rates: section(&t, "rates"),
         };
         c.repair();
         c
@@ -462,6 +643,12 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        self.prayer.ticker_interval_minutes = self.prayer.ticker_interval_minutes.clamp(1, 240);
+        self.prayer.ticker_duration_seconds = self.prayer.ticker_duration_seconds.clamp(3, 60);
+        self.prayer.hijri_offset_days = self.prayer.hijri_offset_days.clamp(-2, 2);
+        self.dhikr.interval_minutes = self.dhikr.interval_minutes.clamp(1, 240);
+        self.dhikr.duration_seconds = self.dhikr.duration_seconds.clamp(3, 120);
+        self.bar.slide_seconds = self.bar.slide_seconds.clamp(2, 60);
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };

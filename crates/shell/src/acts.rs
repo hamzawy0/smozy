@@ -56,7 +56,12 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    if w == What::Home && matches!(at.slot, Slot::Bar(smooth_core::config::Island::Pill)) {
+                        self.st.tab = Tab::Notes;
+                    }
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some()
+                        || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Home))
+                        .then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -411,6 +416,20 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
+            Act::CycleLang => {
+                util::cycle_input_lang();
+                self.st.input_lang = util::input_lang_short();
+                self.dirty |= topic::CLOCK;
+            }
+            Act::ToggleHijri => {
+                self.st.show_hijri ^= true;
+                self.dirty |= topic::CLOCK;
+                if self.is_open(&What::Home, at.monitor) && !self.soft {
+                    self.close(true);
+                } else {
+                    self.open(What::Home, Some(at.monitor), Some(at.from));
+                }
+            }
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
                 pids.dedup();

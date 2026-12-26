@@ -31,6 +31,9 @@ pub struct Stats {
     /// Bytes per second.
     pub down: f64,
     pub up: f64,
+    /// Degrees Celsius, if exposed by Windows thermal sensors.
+    pub cpu_temp: Option<f32>,
+    pub ram_temp: Option<f32>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Process {
@@ -49,6 +52,9 @@ pub struct Sampler {
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
+    temp_at: Option<Instant>,
+    cpu_temp: Option<f32>,
+    ram_temp: Option<f32>,
 }
 
 fn ft(t: FILETIME) -> u64 {
@@ -87,7 +93,18 @@ impl Sampler {
         } else {
             self.drives.clear();
         }
-        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+        // Poll thermal zones at most once every 10s (and keep reading cached).
+        if self.temp_at.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(10)) {
+            self.temp_at = Some(now);
+            let (ct, rt) = read_temps();
+            if ct.is_some() {
+                self.cpu_temp = ct;
+            }
+            if rt.is_some() {
+                self.ram_temp = rt;
+            }
+        }
+        Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up, cpu_temp: self.cpu_temp, ram_temp: self.ram_temp }
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -168,6 +185,30 @@ fn process_cpu(old: Option<(u64, u64)>, created: u64, used: u64, dt: u64) -> f32
         Some((old_created, old_used)) if old_created == created && dt > 0 => used.saturating_sub(old_used) as f32 / dt as f32,
         _ => 0.0,
     }
+}
+
+/// Reads ACPI thermal zone temperatures without blocking if unavailable.
+fn read_temps() -> (Option<f32>, Option<f32>) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "try { Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Select-Object -ExpandProperty CurrentTemperature } catch {}",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let Ok(out) = out else { return (None, None) };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let temps: Vec<f32> = text
+        .lines()
+        .filter_map(|l| l.trim().parse::<f32>().ok())
+        .map(|k10| (k10 - 2732.0) / 10.0)
+        .filter(|c| (5.0..=120.0).contains(c))
+        .collect();
+    (temps.first().copied(), temps.get(1).copied())
 }
 
 fn traffic() -> (u64, u64) {

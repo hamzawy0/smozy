@@ -57,7 +57,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
-        Quick::Wifi | Quick::Bluetooth => 440.0,
+        Quick::Wifi => 440.0,
+        Quick::Bluetooth => 168.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
@@ -298,19 +299,67 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-fn bluetooth(ui: &mut Ui, mut a: Rect) {
-    let st = ui.st;
-    let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
-    let foot = a.cut_bottom(36.0);
-    ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
-    a.cut_bottom(10.0);
-    if !on {
-        ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
-    } else if st.net.devices.is_empty() {
-        ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");
+fn bluetooth_glyph(name: &str) -> char {
+    let l = name.to_lowercase();
+    if l.contains("mouse") || l.contains("ماوس") {
+        g::APPS
+    } else if l.contains("head") || l.contains("buds") || l.contains("airpod") || l.contains("r50") || l.contains("soundcore") || l.contains("ear") {
+        g::HEADPHONES
+    } else if l.contains("speak") || l.contains("jbl") || l.contains("bose") {
+        g::SPEAKER
+    } else if l.contains("key") {
+        g::KEYBOARD
     } else {
-        ui.out.body = Some((a, st.net.devices.len() as f32 * 48.0));
+        g::BLUETOOTH
+    }
+}
+
+fn bluetooth(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let on = st.net.bluetooth.unwrap_or(false);
+    // Left vertical pill with Bluetooth toggle + Add (+) button, matching user design.
+    let strip = a.cut_left(58.0);
+    a.cut_left(12.0);
+    ui.p.fill(strip, 24.0, c.card);
+    let top_btn = rect(strip.cx() - 20.0, strip.y + 12.0, 40.0, 40.0);
+    ui.p.circle(top_btn.cx(), top_btn.cy(), 20.0, if on { c.accent.alpha(0.28) } else { c.track });
+    ui.p.icon(g::BLUETOOTH, top_btn, 18.0, if on { c.accent } else { c.dim });
+    ui.spot(top_btn, "Bluetooth", 20.0, Act::Bluetooth(!on)).role = Role::Toggle(on);
+
+    let add_btn = rect(strip.cx() - 20.0, strip.bottom() - 52.0, 40.0, 40.0);
+    ui.p.circle(add_btn.cx(), add_btn.cy(), 20.0, c.track);
+    ui.p.icon(g::ADD, add_btn, 17.0, c.text);
+    ui.spot(add_btn, "إضافة جهاز بلوتوث", 20.0, Act::Url("ms-settings:bluetooth".into()));
+
+    if !on {
+        ui.empty(a, g::BLUETOOTH, "البلوتوث متوقف", "");
+        return;
+    }
+    if st.net.devices.is_empty() {
+        ui.empty(a, g::BLUETOOTH, "لا توجد أجهزة مقترنة", "اضغط + لإضافة جهاز");
+        return;
+    }
+    // Horizontal device cards row.
+    let max_cards = 3usize;
+    let shown = st.net.devices.len().min(max_cards);
+    let card_w = ((a.w - (shown.saturating_sub(1) as f32) * 8.0) / shown.max(1) as f32).max(80.0);
+    for (idx, d) in st.net.devices.iter().take(max_cards).enumerate() {
+        let r = rect(a.x + idx as f32 * (card_w + 8.0), a.y + 2.0, card_w, a.h - 4.0);
+        ui.p.fill(r, 18.0, if d.connected { c.accent.alpha(0.20) } else { c.card });
+        ui.spot(r, &d.name, 18.0, Act::Url("ms-settings:bluetooth".into()));
+        let ic = rect(r.cx() - 22.0, r.y + 18.0, 44.0, 44.0);
+        ui.p.circle(ic.cx(), ic.cy(), 22.0, if d.connected { c.accent.alpha(0.30) } else { c.track });
+        ui.p.icon(bluetooth_glyph(&d.name), ic, 19.0, if d.connected { c.accent } else { c.dim });
+        ui.center(&d.name, rect(r.x + 6.0, r.y + 72.0, r.w - 12.0, 20.0), 12.0, 600, c.text);
+        let status = if d.connected {
+            match d.battery {
+                Some(b) => format!("متصل · {b}%"),
+                None => "متصل".into(),
+            }
+        } else {
+            "اضغط للاتصال".into()
+        };
+        ui.center(&status, rect(r.x + 4.0, r.y + 94.0, r.w - 8.0, 18.0), 11.0, 400, if d.connected { c.accent } else { c.dim });
     }
 }
 
