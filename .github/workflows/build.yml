@@ -1,11 +1,15 @@
-name: Build Smozy
+name: Build & Release Smozy
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -17,8 +21,14 @@ jobs:
         run: cargo test -p smooth-core
       - name: Build release
         run: cargo build --release
-      - name: Upload smozy.exe
+      - name: Upload smozy.exe artifact
         uses: actions/upload-artifact@v4
         with:
           name: smozy-windows-x64
           path: target/release/smozy.exe
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/release/smozy.exe
+          generate_release_notes: true
