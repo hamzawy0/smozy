@@ -65,6 +65,8 @@ pub enum Menu {
     Uninstall(String),
     File(String),
     Bar,
+    /// Dedicated right-click menu for a specific island.
+    Island(Island),
     Power,
     /// The languages to choose from.
     Language,

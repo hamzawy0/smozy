@@ -102,6 +102,72 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::Island(isl) => {
+            use smooth_core::config::{Align3, Config, DiskShows, Island, Side};
+            let chk = |on: bool, label: &str, act: Act| i(if on { g::CHECK } else { NONE }, label, act);
+            let set = |f: fn(&mut Config)| Act::Set(std::rc::Rc::new(f));
+            match isl {
+                Island::Pill => vec![
+                    chk(st.cfg.bar.show_stats_in_pill, "المعالج والرامات في الجزيرة", set(|c| c.bar.show_stats_in_pill ^= true)),
+                    chk(st.cfg.prayer.enabled, "الصلاة القادمة في الجزيرة", set(|c| c.prayer.enabled ^= true)),
+                    chk(st.cfg.bar.show_net_speed, "سرعة الإنترنت في الجزيرة", set(|c| c.bar.show_net_speed ^= true)),
+                    chk(st.cfg.rates.enabled, "أسعار الذهب والعملات", set(|c| c.rates.enabled ^= true)),
+                    chk(st.cfg.bar.show_weather_in_pill, "الطقس في الجزيرة", set(|c| c.bar.show_weather_in_pill ^= true)),
+                    None,
+                    chk(st.cfg.dhikr.enabled, "الأذكار الدورية", set(|c| c.dhikr.enabled ^= true)),
+                    chk(st.cfg.prayer.adhan_alert, "تنبيه الأذان", set(|c| c.prayer.adhan_alert ^= true)),
+                    None,
+                    chk(st.cfg.bar.slide_seconds == 3, "تبديل كل 3 ثوانٍ", set(|c| c.bar.slide_seconds = 3)),
+                    chk(st.cfg.bar.slide_seconds == 5, "تبديل كل 5 ثوانٍ", set(|c| c.bar.slide_seconds = 5)),
+                    chk(st.cfg.bar.slide_seconds == 10, "تبديل كل 10 ثوانٍ", set(|c| c.bar.slide_seconds = 10)),
+                    chk(st.cfg.bar.slide_seconds == 15, "تبديل كل 15 ثانية", set(|c| c.bar.slide_seconds = 15)),
+                    None,
+                    i(g::SETTINGS, "إعدادات الصلاة والأذكار", Act::Open(What::Settings(Page::Home))),
+                    i(g::APPS, "إعدادات الشريط والأدوات", Act::Open(What::Settings(Page::Bar))),
+                ],
+                Island::Status => vec![
+                    chk(st.cfg.bar.clock_side == Side::Left, "مكان الساعة: يسار", set(|c| c.bar.clock_side = Side::Left)),
+                    chk(st.cfg.bar.clock_side == Side::Right, "مكان الساعة: يمين", set(|c| c.bar.clock_side = Side::Right)),
+                    chk(st.cfg.bar.clock_side == Side::Free, "مكان الساعة: حر / سحب", set(|c| c.bar.clock_side = Side::Free)),
+                    None,
+                    chk(st.cfg.bar.show_clock, "الساعة والتاريخ", set(|c| c.bar.show_clock ^= true)),
+                    chk(st.cfg.bar.show_hijri_on_bar, "التاريخ الهجري على الشريط", set(|c| c.bar.show_hijri_on_bar ^= true)),
+                    chk(st.cfg.bar.show_weather, "الطقس", set(|c| c.bar.show_weather ^= true)),
+                    chk(st.cfg.bar.show_bluetooth, "البلوتوث", set(|c| c.bar.show_bluetooth ^= true)),
+                    chk(st.cfg.bar.show_volume_bar, "شريط الصوت التفاعلي", set(|c| c.bar.show_volume_bar ^= true)),
+                    chk(st.cfg.bar.show_input_lang, "لغة الكتابة (ع / en)", set(|c| c.bar.show_input_lang ^= true)),
+                    chk(st.cfg.bar.show_wifi, "الواي فاي", set(|c| c.bar.show_wifi ^= true)),
+                    chk(st.cfg.bar.show_battery, "البطارية", set(|c| c.bar.show_battery ^= true)),
+                    None,
+                    i(g::SETTINGS, "إعدادات الشريط", Act::Open(What::Settings(Page::Bar))),
+                ],
+                Island::Apps => vec![
+                    chk(st.cfg.bar.apps_align == Align3::Left, "مكان البرامج: يسار", set(|c| c.bar.apps_align = Align3::Left)),
+                    chk(st.cfg.bar.apps_align == Align3::Center, "مكان البرامج: الوسط", set(|c| c.bar.apps_align = Align3::Center)),
+                    chk(st.cfg.bar.apps_align == Align3::Right, "مكان البرامج: يمين", set(|c| c.bar.apps_align = Align3::Right)),
+                    chk(st.cfg.bar.apps_align == Align3::Free, "مكان البرامج: حر / سحب", set(|c| c.bar.apps_align = Align3::Free)),
+                    None,
+                    chk(st.cfg.bar.magnify, "تكبير الأيقونات", set(|c| c.bar.magnify ^= true)),
+                    chk(st.cfg.bar.middle_click_closes, "إغلاق بالزر الأوسط", set(|c| c.bar.middle_click_closes ^= true)),
+                    None,
+                    i(g::SETTINGS, "إعدادات البرامج", Act::Open(What::Settings(Page::Bar))),
+                ],
+                other => {
+                    let target = *other;
+                    let mut v = vec![
+                        i(g::HIDE, "إخفاء هذه الجزيرة", Act::Set(std::rc::Rc::new(move |c| c.bar.order.retain(|x| *x != target)))),
+                    ];
+                    if target == Island::Disk {
+                        v.push(chk(st.cfg.bar.disk == DiskShows::Free, "عرض المساحة الحرة", set(|c| c.bar.disk = DiskShows::Free)));
+                        v.push(chk(st.cfg.bar.disk == DiskShows::Activity, "عرض نشاط القرص", set(|c| c.bar.disk = DiskShows::Activity)));
+                    }
+                    v.push(None);
+                    v.push(i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())));
+                    v.push(i(g::SETTINGS, "إعدادات الشريط", Act::Open(What::Settings(Page::Bar))));
+                    v
+                }
+            }
+        }
         Menu::Language => {
             let now = st.cfg.general.language.as_str();
             let line = |code: &str, label: &str| {
