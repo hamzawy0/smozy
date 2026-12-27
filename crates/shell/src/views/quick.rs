@@ -79,10 +79,17 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             let mut a = a;
             let mut h = a.cut_top(34.0);
             a.cut_top(8.0);
-            let pin_label = tr("Pin icons");
+            let pin_mode = ui.st.tray_pin_mode;
+            let pin_label = if pin_mode { "تم" } else { tr("Pin icons") };
             let pw = ui.p.measure(pin_label, 12.0, 600) + 34.0;
-            ui.button(h.cut_right(pw), Some(g::PIN), pin_label, Kind::Normal, Act::Open(What::Quick(Quick::Main)));
-            ui.text(tr("In the background"), h, 13.0, 600, ui.c.dim);
+            ui.button(
+                h.cut_right(pw),
+                Some(if pin_mode { g::CHECK } else { g::PIN }),
+                pin_label,
+                if pin_mode { Kind::Primary } else { Kind::Normal },
+                Act::TrayPinMode,
+            );
+            ui.text(if pin_mode { "اضغط للتثبيت" } else { tr("In the background") }, h, 13.0, 600, ui.c.dim);
             let icons = tray(ui.st);
             if icons.is_empty() {
                 ui.center(tr("No tray icons"), a, 12.5, 400, ui.c.dim);
@@ -95,9 +102,14 @@ pub fn draw(ui: &mut Ui, q: Quick) {
                         let key = ui.st.tray[*i].pin_key.clone();
                         let pinned = ui.st.cfg.bar.tray_pins.contains(&key);
                         if pinned {
-                            ui.p.fill(q, 11.0, ui.c.accent.alpha(0.22));
+                            ui.p.fill(q, 11.0, ui.c.accent.alpha(0.24));
                         }
-                        tray_icon(ui, *i, q);
+                        if pin_mode {
+                            ui.spot(q, &tray_label(ui.st, *i), 11.0, toggle_pin(key));
+                            ui.picture(&IconRef::File(format!("tray:{i}")), q.center(18.0, 18.0));
+                        } else {
+                            tray_icon(ui, *i, q);
+                        }
                     }
                 }
             }

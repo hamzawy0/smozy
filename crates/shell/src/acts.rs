@@ -434,6 +434,10 @@ impl App {
                     self.open(What::Home, Some(at.monitor), Some(at.from));
                 }
             }
+            Act::TrayPinMode => {
+                self.st.tray_pin_mode ^= true;
+                self.dirty |= topic::VIEW | topic::TRAY;
+            }
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
                 pids.dedup();

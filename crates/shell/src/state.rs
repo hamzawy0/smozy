@@ -236,6 +236,7 @@ pub enum Act {
     RestartExplorer,
     CycleLang,
     ToggleHijri,
+    TrayPinMode,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -447,6 +448,8 @@ pub struct State {
     pub slide_at: Instant,
     /// Whether `What::Home` was opened from the Clock/Status island instead of the Pill.
     pub home_from_status: bool,
+    /// When true, clicking an icon in `Quick::Tray` pins/unpins it straight to the bar.
+    pub tray_pin_mode: bool,
 }
 
 impl State {
@@ -533,6 +536,7 @@ impl State {
             last_slide: None,
             slide_at: Instant::now(),
             home_from_status: false,
+            tray_pin_mode: false,
         }
     }
     /// Smooth 0.0 -> 1.0 ease-out vertical glide progress for the rotating pill slide.
