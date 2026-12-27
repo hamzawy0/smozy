@@ -305,6 +305,7 @@ fn rows(l: &mut List, p: Page) {
                 ("سرعة الشبكة", cfg.bar.show_net_speed, Rc::new(|c| c.bar.show_net_speed ^= true)),
                 ("الذهب والعملات", cfg.rates.enabled, Rc::new(|c| c.rates.enabled ^= true)),
                 ("الطقس بالجزيرة", cfg.bar.show_weather_in_pill, Rc::new(|c| c.bar.show_weather_in_pill ^= true)),
+                ("سهم البرامج المخفية", cfg.bar.show_tray_arrow, Rc::new(|c| c.bar.show_tray_arrow ^= true)),
             ];
             l.chips(&widget_chips);
             if cfg.bar.all_screens {

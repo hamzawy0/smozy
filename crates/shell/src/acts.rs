@@ -56,8 +56,11 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    if w == What::Home && matches!(at.slot, Slot::Bar(smooth_core::config::Island::Pill)) {
-                        self.st.tab = Tab::Notes;
+                    if w == What::Home {
+                        self.st.home_from_status = matches!(at.slot, Slot::Bar(smooth_core::config::Island::Status));
+                        if matches!(at.slot, Slot::Bar(smooth_core::config::Island::Pill)) {
+                            self.st.tab = Tab::Notes;
+                        }
                     }
                     let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some()
                         || matches!(w, What::Widget(smooth_core::config::Island::Apps) | What::Home))
@@ -423,6 +426,7 @@ impl App {
             }
             Act::ToggleHijri => {
                 self.st.show_hijri ^= true;
+                self.st.home_from_status = true;
                 self.dirty |= topic::CLOCK;
                 if self.is_open(&What::Home, at.monitor) && !self.soft {
                     self.close(true);

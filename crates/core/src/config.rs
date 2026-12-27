@@ -282,6 +282,7 @@ pub struct Bar {
     pub show_battery: bool,
     pub show_net_speed: bool,
     pub show_weather_in_pill: bool,
+    pub show_tray_arrow: bool,
     /// Seconds each rotating slide stays visible on the pill.
     pub slide_seconds: u32,
 }
@@ -490,6 +491,7 @@ impl Default for Bar {
             show_battery: true,
             show_net_speed: true,
             show_weather_in_pill: false,
+            show_tray_arrow: true,
             slide_seconds: 5,
         }
     }

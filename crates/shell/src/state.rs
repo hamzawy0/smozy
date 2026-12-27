@@ -445,6 +445,8 @@ pub struct State {
     pub show_hijri: bool,
     pub last_slide: Option<u8>,
     pub slide_at: Instant,
+    /// Whether `What::Home` was opened from the Clock/Status island instead of the Pill.
+    pub home_from_status: bool,
 }
 
 impl State {
@@ -530,6 +532,7 @@ impl State {
             show_hijri: false,
             last_slide: None,
             slide_at: Instant::now(),
+            home_from_status: false,
         }
     }
     /// Smooth 0.0 -> 1.0 ease-out vertical glide progress for the rotating pill slide.

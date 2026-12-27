@@ -290,6 +290,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.detail = detail;
                 }
             };
+            if st.cfg.bar.show_tray_arrow {
+                chunk(f, tr("Show on the bar"), tr("In the background").into(), Act::Toggle(What::Quick(Quick::Tray)), &mut |f| {
+                    f.icon(g::UP, 12.5, c.dim);
+                });
+            }
             if st.cfg.bar.show_weather {
                 if let Some(w) = &st.weather {
                     chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {

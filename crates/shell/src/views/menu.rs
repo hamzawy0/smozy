@@ -138,6 +138,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                     chk(st.cfg.bar.show_input_lang, "لغة الكتابة (ع / en)", set(|c| c.bar.show_input_lang ^= true)),
                     chk(st.cfg.bar.show_wifi, "الواي فاي", set(|c| c.bar.show_wifi ^= true)),
                     chk(st.cfg.bar.show_battery, "البطارية", set(|c| c.bar.show_battery ^= true)),
+                    chk(st.cfg.bar.show_tray_arrow, "سهم البرامج المخفية", set(|c| c.bar.show_tray_arrow ^= true)),
                     None,
                     i(g::SETTINGS, "إعدادات الشريط", Act::Open(What::Settings(Page::Bar))),
                 ],
