@@ -86,12 +86,12 @@ pub fn input_lang_short() -> String {
             let raw = text(&buf[..n as usize]).trim().to_ascii_lowercase();
             return match raw.as_str() {
                 "ar" => "ع".into(),
-                "en" => "en".into(),
-                other if !other.is_empty() => other.into(),
-                _ => "en".into(),
+                "en" => "EN".into(),
+                other if !other.is_empty() => other.to_ascii_uppercase(),
+                _ => "EN".into(),
             };
         }
-        "en".into()
+        "EN".into()
     }
 }
 
