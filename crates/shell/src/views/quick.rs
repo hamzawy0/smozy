@@ -59,11 +59,16 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         }
         Quick::Wifi => 440.0,
         Quick::Bluetooth => 168.0,
-        Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
+        Quick::Tray => {
+            let n = tray(st).len();
+            let rows = n.div_ceil(5).max(1) as f32;
+            PAD * 2.0 + 44.0 + rows * 44.0 + 6.0
+        }
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
     };
-    (W, h.min(ctx.h - 24.0))
+    let w = if q == Quick::Tray { 268.0 } else { W };
+    (w, h.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
@@ -72,12 +77,29 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Main => main(ui, a),
         Quick::Tray => {
             let mut a = a;
-            head(ui, &mut a, tr("Show on the bar"), None);
-            let n = tray(ui.st).len();
-            if n == 0 {
-                ui.center(tr("No tray icons"), a, 13.0, 400, ui.c.dim);
+            let mut h = a.cut_top(34.0);
+            a.cut_top(8.0);
+            let pin_label = tr("Pin icons");
+            let pw = ui.p.measure(pin_label, 12.0, 600) + 34.0;
+            ui.button(h.cut_right(pw), Some(g::PIN), pin_label, Kind::Normal, Act::Open(What::Quick(Quick::Main)));
+            ui.text(tr("In the background"), h, 13.0, 600, ui.c.dim);
+            let icons = tray(ui.st);
+            if icons.is_empty() {
+                ui.center(tr("No tray icons"), a, 12.5, 400, ui.c.dim);
             } else {
-                ui.out.body = Some((a, n as f32 * 46.0));
+                const COLS: usize = 5;
+                for row in icons.chunks(COLS) {
+                    let cells = a.cut_top(44.0).columns(COLS, 4.0);
+                    for (i, r) in row.iter().zip(cells) {
+                        let q = r.center(38.0, 38.0);
+                        let key = ui.st.tray[*i].pin_key.clone();
+                        let pinned = ui.st.cfg.bar.tray_pins.contains(&key);
+                        if pinned {
+                            ui.p.fill(q, 11.0, ui.c.accent.alpha(0.22));
+                        }
+                        tray_icon(ui, *i, q);
+                    }
+                }
             }
         }
         Quick::Wifi => wifi(ui, a),
